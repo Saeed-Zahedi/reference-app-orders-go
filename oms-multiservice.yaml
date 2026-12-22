@@ -1,0 +1,104 @@
+# Temporal OMS (reference-app-orders-go), one service per container.
+# Joins "temporal-network" from Temporal's multi-role compose stack, so start that first.
+#   docker compose -f oms-multiservice.yaml up -d --build
+# Entry points: order :8082, shipment :8083, billing :8081, fraud :8084, Temporal gRPC :7233
+
+x-temporal-env: &temporal-env
+  TEMPORAL_ADDRESS: temporal-nginx:7233
+  TEMPORAL_NAMESPACE: default
+
+x-oms-api: &oms-api
+  build: { context: ., target: oms-api }
+  image: oms-api:local
+  restart: on-failure
+  networks: [temporal-network]
+
+x-oms-worker: &oms-worker
+  build: { context: ., target: oms-worker }
+  image: oms-worker:local
+  restart: on-failure
+  networks: [temporal-network]
+
+services:
+  mongo:
+    image: mongo:6
+    container_name: oms-mongo
+    ports: ["27017:27017"]
+    volumes: [oms-mongo:/data/db]
+    networks: [temporal-network]
+
+  order-api:
+    <<: *oms-api
+    container_name: oms-order-api
+    depends_on: [mongo]
+    environment:
+      <<: *temporal-env
+      BIND_ON_IP: 0.0.0.0
+      MONGO_URL: mongodb://mongo:27017
+      ORDER_API_PORT: "8082"
+    command: ["-k", "supersecretkey", "-s", "order"]
+    ports: ["8082:8082"]
+
+  shipment-api:
+    <<: *oms-api
+    container_name: oms-shipment-api
+    depends_on: [mongo]
+    environment:
+      <<: *temporal-env
+      BIND_ON_IP: 0.0.0.0
+      MONGO_URL: mongodb://mongo:27017
+      SHIPMENT_API_PORT: "8083"
+    command: ["-k", "supersecretkey", "-s", "shipment"]
+    ports: ["8083:8083"]
+
+  billing-api:
+    <<: *oms-api
+    container_name: oms-billing-api
+    environment:
+      <<: *temporal-env
+      BIND_ON_IP: 0.0.0.0
+      BILLING_API_PORT: "8081"
+    command: ["-k", "supersecretkey", "-s", "billing"]
+    ports: ["8081:8081"]
+
+  fraud-api:
+    <<: *oms-api
+    container_name: oms-fraud-api
+    environment:
+      <<: *temporal-env
+      BIND_ON_IP: 0.0.0.0
+      FRAUD_API_PORT: "8084"
+    command: ["-k", "supersecretkey", "-s", "fraud"]
+    ports: ["8084:8084"]
+
+  order-worker:
+    <<: *oms-worker
+    container_name: oms-order-worker
+    environment:
+      <<: *temporal-env
+      ORDER_API_URL: http://order-api:8082
+      BILLING_API_URL: http://billing-api:8081
+    command: ["-k", "supersecretkey", "-s", "order"]
+
+  shipment-worker:
+    <<: *oms-worker
+    container_name: oms-shipment-worker
+    environment:
+      <<: *temporal-env
+      SHIPMENT_API_URL: http://shipment-api:8083
+    command: ["-k", "supersecretkey", "-s", "shipment"]
+
+  billing-worker:
+    <<: *oms-worker
+    container_name: oms-billing-worker
+    environment:
+      <<: *temporal-env
+      FRAUD_API_URL: http://fraud-api:8084
+    command: ["-k", "supersecretkey", "-s", "billing"]
+
+volumes:
+  oms-mongo:
+
+networks:
+  temporal-network:
+    external: true

@@ -217,7 +217,7 @@ func RunAPIServers(ctx context.Context, config config.AppConfig, client client.C
 
 	db := db.CreateDB(config)
 
-	if slices.Contains(services, "orders") || slices.Contains(services, "shipment") {
+	if slices.Contains(services, "order") || slices.Contains(services, "shipment") {
 		err := db.Connect(context.TODO())
 		if err != nil {
 			return fmt.Errorf("failed to connect to database: %w", err)
